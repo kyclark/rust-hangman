@@ -30,7 +30,7 @@ pub struct Args {
         short,
         long = "max",
         value_name = "MAX",
-        default_value_t = 8,
+        default_value_t = 10,
         value_parser = clap::value_parser!(u32).range(1..)
     )]
     max_misses: u32,

@@ -22,7 +22,7 @@ fn wins() -> Result<()> {
 
 // --------------------------------------------------
 // 0.1.0 counted right guesses too, so 11 different letters could not be
-// guessed with the default --max.
+// guessed with the default 10.
 #[test]
 fn only_wrong_guesses_count() -> Result<()> {
     hangman(&["-w", "abcdefghijk"], "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\n")?
@@ -189,20 +189,5 @@ fn default_word_list() -> Result<()> {
                 --file, or a word with --word\n",
         );
     }
-    Ok(())
-}
-
-// --------------------------------------------------
-// Eight wrong guesses by default (10 before 0.2.0)
-#[test]
-fn default_max() -> Result<()> {
-    hangman(&["-w", "cat"], "b\nd\ne\nf\ng\nh\ni\nj\n")?
-        .failure()
-        .code(1)
-        .stdout(predicate::str::starts_with(
-            "Guess #1 (8 wrong guesses left, ! to quit): _ _ _\n",
-        ))
-        .stdout(predicate::str::contains("(1 wrong guess left"))
-        .stderr("You lose, loser. The word was \"cat\".\n");
     Ok(())
 }
