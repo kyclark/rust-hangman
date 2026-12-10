@@ -1,236 +1,420 @@
-extern crate clap;
+use anyhow::{Context, Result, bail};
+use clap::Parser;
+use rand::{Rng, SeedableRng, rngs::StdRng};
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::{self, BufRead, Write},
+    process::ExitCode,
+};
 
-use clap::{App, Arg};
-use itertools::Itertools;
-use rand::{rngs::StdRng, Rng, SeedableRng};
-use regex::Regex;
-use std::collections::HashSet;
-use std::error::Error;
-use std::fs;
-use std::io;
+#[derive(Debug, Parser)]
+#[command(author, version)]
+/// Hangman in the terminal
+pub struct Args {
+    /// Word to guess
+    #[arg(
+        short,
+        long,
+        value_name = "WORD",
+        conflicts_with = "file",
+        required_unless_present = "file"
+    )]
+    word: Option<String>,
 
-type MyResult<T> = Result<T, Box<dyn Error>>;
+    /// File to pick the word from
+    #[arg(short, long, value_name = "FILE")]
+    file: Option<String>,
 
-#[derive(Debug)]
-pub struct Config {
-    word: String,
-    max_guesses: u32,
-}
+    /// Number of wrong guesses allowed
+    #[arg(
+        short,
+        long = "max",
+        value_name = "MAX",
+        default_value_t = 10,
+        value_parser = clap::value_parser!(u32).range(1..)
+    )]
+    max_misses: u32,
 
-#[derive(Debug)]
-pub struct State {
-    secret: String,
-    current: String,
-    error: Option<String>,
-    num_guesses: u32,
-    max_guesses: u32,
-    previous_guesses: HashSet<String>,
+    /// Random seed, to pick the same word from a file each time
+    #[arg(short, long, value_name = "SEED", conflicts_with = "word")]
+    seed: Option<u64>,
 }
 
 // --------------------------------------------------
-pub fn get_args() -> MyResult<Config> {
-    let matches = App::new("hangman")
-        .version("0.1.0")
-        .author("Ken Youens-Clark <kyclark@gmail.com>")
-        .about("Rust hangman")
-        .arg(
-            Arg::with_name("word")
-                .value_name("WORD")
-                .help("Word to guess")
-                .short("w")
-                .long("word")
-                .conflicts_with("file"),
-        )
-        .arg(
-            Arg::with_name("file")
-                .value_name("FILE")
-                .help("File to pick word from")
-                .short("f")
-                .long("file"),
-        )
-        .arg(
-            Arg::with_name("max_guesses")
-                .value_name("MAX")
-                .help("Maximum number of guesses")
-                .short("m")
-                .long("max")
-                .default_value("10"),
-        )
-        .get_matches();
+/// Plays one game on the terminal. Winning exits 0; losing or quitting
+/// prints to stderr and exits 1, as does an error.
+pub fn run(args: Args) -> Result<ExitCode> {
+    let word = match (args.word, args.file) {
+        (Some(word), _) => word,
+        (None, Some(file)) => pick_word(&file, args.seed)?,
+        // clap requires one of them
+        (None, None) => unreachable!("--word or --file is required"),
+    };
+    let mut game = Game::new(&word, args.max_misses)?;
 
-    let seed = matches
-        .value_of("seed")
-        .and_then(|v| v.trim().parse::<u64>().ok());
-
-    let word = matches.value_of("word");
-    let file = matches.value_of("file");
-    if word.is_none() && file.is_none() {
-        return Err(From::from("Must have either --word or --file"));
-    }
-
-    let the_word = match word.is_some() {
-        true => word.unwrap().to_string(),
-        _ => {
-            let w = pick_word(&file.unwrap(), &seed)?;
-            w
+    let end = play(&mut game, io::stdin().lock(), &mut io::stdout().lock())?;
+    let secret = game.secret();
+    Ok(match end {
+        End::Won => {
+            let n = game.turns;
+            println!(
+                "You guessed \"{secret}\" in {n} turn{}.",
+                if n == 1 { "" } else { "s" }
+            );
+            ExitCode::SUCCESS
         }
-    };
-
-    let max_guesses = matches
-        .value_of("max_guesses")
-        .and_then(|c| c.trim().parse::<u32>().ok())
-        .unwrap_or(10);
-
-    Ok(Config {
-        word: the_word,
-        max_guesses: max_guesses,
+        End::Lost => {
+            eprintln!("You lose, loser. The word was \"{secret}\".");
+            ExitCode::FAILURE
+        }
+        End::Quit => {
+            eprintln!("Now you'll never know the secret.");
+            ExitCode::FAILURE
+        }
     })
 }
 
-// --------------------------------------------------
-pub fn run(config: Config) -> MyResult<()> {
-    let state = State {
-        secret: config.word.to_string(),
-        current: "_".repeat(config.word.len()),
-        error: None,
-        num_guesses: 0,
-        max_guesses: config.max_guesses,
-        previous_guesses: HashSet::new(),
-    };
+/// How a game ended
+#[derive(Debug, PartialEq)]
+enum End {
+    Won,
+    Lost,
+    /// "!" or the end of the input
+    Quit,
+}
 
-    play(state)
+/// The result of one guess
+#[derive(Debug, PartialEq)]
+enum Guess {
+    Hit(char),
+    Miss(char),
+    /// Already guessed: free
+    Repeat(char),
+    /// Not exactly one letter: free
+    Invalid,
+}
+
+/// One game: only letters are guessed; anything else in the word, such
+/// as a space or a hyphen, is shown from the start.
+#[derive(Debug)]
+struct Game {
+    /// Lowercase
+    secret: Vec<char>,
+    hits: BTreeSet<char>,
+    /// In the order guessed
+    misses: Vec<char>,
+    max_misses: u32,
+    /// Guesses that counted, right or wrong
+    turns: u32,
+}
+
+impl Game {
+    fn new(word: &str, max_misses: u32) -> Result<Game> {
+        let secret: Vec<char> =
+            word.trim().chars().flat_map(char::to_lowercase).collect();
+        if !secret.iter().any(|c| c.is_alphabetic()) {
+            bail!(r#"The word "{word}" has no letters to guess"#);
+        }
+        Ok(Game {
+            secret,
+            hits: BTreeSet::new(),
+            misses: vec![],
+            max_misses,
+            turns: 0,
+        })
+    }
+
+    /// Takes a guess as typed. Case does not matter.
+    fn guess(&mut self, input: &str) -> Guess {
+        let mut chars = input.chars().flat_map(char::to_lowercase);
+        let letter = match (chars.next(), chars.next()) {
+            (Some(c), None) if c.is_alphabetic() => c,
+            _ => return Guess::Invalid,
+        };
+
+        if self.hits.contains(&letter) || self.misses.contains(&letter) {
+            return Guess::Repeat(letter);
+        }
+        self.turns += 1;
+        if self.secret.contains(&letter) {
+            self.hits.insert(letter);
+            Guess::Hit(letter)
+        } else {
+            self.misses.push(letter);
+            Guess::Miss(letter)
+        }
+    }
+
+    fn is_shown(&self, c: char) -> bool {
+        !c.is_alphabetic() || self.hits.contains(&c)
+    }
+
+    fn is_won(&self) -> bool {
+        self.secret.iter().all(|&c| self.is_shown(c))
+    }
+
+    fn misses_left(&self) -> u32 {
+        self.max_misses.saturating_sub(self.misses.len() as u32)
+    }
+
+    /// The word with a "_" for each letter not yet guessed
+    fn board(&self) -> String {
+        self.secret
+            .iter()
+            .map(|&c| if self.is_shown(c) { c } else { '_' }.to_string())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn secret(&self) -> String {
+        self.secret.iter().collect()
+    }
 }
 
 // --------------------------------------------------
-pub fn play(state: State) -> MyResult<()> {
-    let num_guess = state.num_guesses + 1;
+/// Asks for guesses until the game ends. Each line of the input is one
+/// guess; "!" or the end of the input quits.
+fn play(
+    game: &mut Game,
+    mut input: impl BufRead,
+    out: &mut impl Write,
+) -> Result<End> {
+    let mut line = vec![];
+    loop {
+        if game.is_won() {
+            return Ok(End::Won);
+        }
+        let left = game.misses_left();
+        if left == 0 {
+            return Ok(End::Lost);
+        }
 
-    if state.current == state.secret {
-        let n = state.num_guesses;
-        println!(
-            "You guessed the \"{}\" in {} turn{}.",
-            state.secret,
-            n,
-            if n == 1 { "" } else { "s" }
+        write!(
+            out,
+            "Guess #{} ({left} wrong guess{} left, ! to quit): {}",
+            game.turns + 1,
+            if left == 1 { "" } else { "es" },
+            game.board()
+        )?;
+        if !game.misses.is_empty() {
+            let misses: Vec<_> =
+                game.misses.iter().map(char::to_string).collect();
+            write!(out, "  Missed: {}", misses.join(" "))?;
+        }
+        writeln!(out)?;
+        out.flush()?;
+
+        line.clear();
+        if input
+            .read_until(b'\n', &mut line)
+            .context("Failed to read a guess")?
+            == 0
+        {
+            return Ok(End::Quit);
+        }
+        let text = String::from_utf8_lossy(&line);
+        let typed = text.trim();
+        if typed == "!" {
+            return Ok(End::Quit);
+        }
+
+        match game.guess(typed) {
+            Guess::Hit(_) => {}
+            Guess::Miss(c) => {
+                writeln!(out, r#"The letter "{c}" is not in it."#)?
+            }
+            Guess::Repeat(c) => {
+                writeln!(out, r#"You already guessed "{c}"; try another."#)?
+            }
+            Guess::Invalid => {
+                writeln!(out, r#"Guess "{typed}" is not one letter."#)?
+            }
+        }
+    }
+}
+
+// --------------------------------------------------
+fn pick_word(filename: &str, seed: Option<u64>) -> Result<String> {
+    let bytes = fs::read(filename).with_context(|| filename.to_string())?;
+    let words = words(&String::from_utf8_lossy(&bytes));
+    if words.is_empty() {
+        bail!("{filename}: no words to guess");
+    }
+
+    // The words are sorted, so a seed always picks the same one
+    let mut rng = match seed {
+        Some(seed) => StdRng::seed_from_u64(seed),
+        None => StdRng::from_os_rng(),
+    };
+    let i = rng.random_range(0..words.len());
+    Ok(words.into_iter().nth(i).expect("index in range"))
+}
+
+// --------------------------------------------------
+/// The distinct words of the text, lowercase, with punctuation trimmed
+/// from their ends. Words with anything but letters left (numbers,
+/// "don't", "x-ray") are skipped.
+fn words(text: &str) -> BTreeSet<String> {
+    text.split_whitespace()
+        .map(|word| {
+            word.trim_matches(|c: char| !c.is_alphabetic())
+                .to_lowercase()
+        })
+        .filter(|word| {
+            !word.is_empty() && word.chars().all(char::is_alphabetic)
+        })
+        .collect()
+}
+
+// --------------------------------------------------
+#[cfg(test)]
+mod tests {
+    use super::{End, Game, Guess, pick_word, play, words};
+    use pretty_assertions::assert_eq;
+    use std::io::Cursor;
+
+    fn game(word: &str, max: u32) -> Game {
+        Game::new(word, max).unwrap()
+    }
+
+    fn play_lines(game: &mut Game, input: &str) -> (End, String) {
+        let mut out = vec![];
+        let end = play(game, Cursor::new(input.to_string()), &mut out).unwrap();
+        (end, String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn test_only_misses_count() {
+        // 11 different letters, all right, with 10 misses allowed: 0.1.0
+        // counted every guess, so this word could not be won.
+        let mut g = game("abcdefghijk", 10);
+        let (end, _) = play_lines(&mut g, "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\n");
+        assert_eq!(end, End::Won);
+        assert_eq!(g.turns, 11);
+
+        let mut g = game("cat", 2);
+        assert_eq!(g.guess("x"), Guess::Miss('x'));
+        assert_eq!(g.misses_left(), 1);
+        assert_eq!(g.guess("c"), Guess::Hit('c'));
+        assert_eq!(g.misses_left(), 1);
+        let (end, _) = play_lines(&mut g, "z\n");
+        assert_eq!(end, End::Lost);
+    }
+
+    #[test]
+    fn test_free_guesses() {
+        let mut g = game("cat", 1);
+        assert_eq!(g.guess("c"), Guess::Hit('c'));
+        for typed in ["c", "C", "", "ab", "1", "!?", " "] {
+            let want = if typed.eq_ignore_ascii_case("c") {
+                Guess::Repeat('c')
+            } else {
+                Guess::Invalid
+            };
+            assert_eq!(g.guess(typed), want, "{typed:?}");
+        }
+        assert_eq!(g.guess("x"), Guess::Miss('x'));
+        assert_eq!(g.guess("x"), Guess::Repeat('x'));
+        assert_eq!((g.turns, g.misses_left()), (2, 0));
+    }
+
+    #[test]
+    fn test_case() {
+        let mut g = game("Hello", 10);
+        assert_eq!(g.secret(), "hello");
+        assert_eq!(g.guess("H"), Guess::Hit('h'));
+        assert_eq!(g.guess("L"), Guess::Hit('l'));
+        assert_eq!(g.board(), "h _ l l _");
+    }
+
+    #[test]
+    fn test_unicode() {
+        let mut g = game("café", 10);
+        assert_eq!(g.board(), "_ _ _ _");
+        assert_eq!(g.guess("É"), Guess::Hit('é'));
+        let (end, _) = play_lines(&mut g, "c\na\nf\n");
+        assert_eq!(end, End::Won);
+    }
+
+    #[test]
+    fn test_non_letters_shown() {
+        let mut g = game("ice-cream bar", 10);
+        assert_eq!(g.board(), "_ _ _ - _ _ _ _ _   _ _ _");
+        let (end, _) = play_lines(&mut g, "i\nc\ne\nr\na\nm\nb\n");
+        assert_eq!(end, End::Won);
+    }
+
+    #[test]
+    fn test_no_letters() {
+        for word in ["", "  ", "123", "---"] {
+            assert!(Game::new(word, 10).is_err(), "{word:?}");
+        }
+    }
+
+    #[test]
+    fn test_play_output() {
+        let mut g = game("cat", 3);
+        let (end, out) = play_lines(&mut g, "x\nC\nc\nzz\na\nt\n");
+        assert_eq!(end, End::Won);
+        assert_eq!(
+            out,
+            "Guess #1 (3 wrong guesses left, ! to quit): _ _ _\n\
+             The letter \"x\" is not in it.\n\
+             Guess #2 (2 wrong guesses left, ! to quit): _ _ _  Missed: x\n\
+             Guess #3 (2 wrong guesses left, ! to quit): c _ _  Missed: x\n\
+             You already guessed \"c\"; try another.\n\
+             Guess #3 (2 wrong guesses left, ! to quit): c _ _  Missed: x\n\
+             Guess \"zz\" is not one letter.\n\
+             Guess #3 (2 wrong guesses left, ! to quit): c _ _  Missed: x\n\
+             Guess #4 (2 wrong guesses left, ! to quit): c a _  Missed: x\n"
         );
-        return Ok(());
+        assert_eq!(g.turns, 4);
     }
 
-    if let Some(err) = state.error {
-        println!("{}", err);
+    #[test]
+    fn test_quit() {
+        assert_eq!(play_lines(&mut game("cat", 3), "a\n!\n").0, End::Quit);
+        // The end of the input quits; 0.1.0 counted it as a guess
+        // forever, and with a large --max overflowed the stack.
+        assert_eq!(play_lines(&mut game("cat", u32::MAX), "").0, End::Quit);
+        assert_eq!(play_lines(&mut game("cat", 3), "a").0, End::Quit);
     }
 
-    if num_guess == state.max_guesses + 1 {
-        return Err(From::from(format!(
-            "You lose, loser. The word was \"{}\".",
-            state.secret
-        )));
+    #[test]
+    fn test_input_not_utf8() {
+        let mut g = game("cat", 3);
+        let mut out = vec![];
+        let end =
+            play(&mut g, Cursor::new(b"\xff\nc\na\nt\n"), &mut out).unwrap();
+        assert_eq!(end, End::Won);
+        assert_eq!(g.turns, 3);
     }
 
-    println!(
-        "Guess #{} (! to quit): {}",
-        num_guess,
-        state
-            .current
-            .split("")
-            .into_iter()
-            .intersperse(" ")
-            .collect::<String>()
-    );
-
-    let mut guess = String::new();
-    io::stdin()
-        .read_line(&mut guess)
-        .expect("Failed to read from stdin");
-    guess = guess.trim().to_string();
-
-    if guess.len() != 1 {
-        return play(State {
-            secret: state.secret.to_string(),
-            current: state.current.to_string(),
-            error: Some(format!("Guess \"{}\" must be 1 character", guess)),
-            num_guesses: num_guess,
-            max_guesses: state.max_guesses,
-            previous_guesses: state.previous_guesses,
-        });
+    #[test]
+    fn test_words() {
+        let text = "The cat, the HAT; don't x-ray 42 ---\nnaïve \"Hat\"";
+        assert_eq!(
+            words(text).into_iter().collect::<Vec<_>>(),
+            ["cat", "hat", "naïve", "the"]
+        );
+        assert!(words("123 --- ...").is_empty());
+        assert!(words("").is_empty());
     }
 
-    if guess == "!".to_string() {
-        return Err(From::from("Now you'll never know the secret."));
+    #[test]
+    fn test_pick_word() {
+        let file = "tests/inputs/words.txt";
+        let first = pick_word(file, Some(1)).unwrap();
+        for _ in 0..5 {
+            assert_eq!(pick_word(file, Some(1)).unwrap(), first);
+        }
+        // Different seeds pick different words, at least sometimes
+        let picked: std::collections::BTreeSet<_> =
+            (0..20).map(|s| pick_word(file, Some(s)).unwrap()).collect();
+        assert!(picked.len() > 1);
+
+        assert!(pick_word("tests/inputs/numbers.txt", None).is_err());
+        assert!(pick_word("no-such-file.txt", None).is_err());
     }
-
-    if state.previous_guesses.contains(&guess) {
-        return play(State {
-            secret: state.secret.to_string(),
-            current: state.current.to_string(),
-            error: Some(format!("You already guessed \"{}\".", guess)),
-            num_guesses: num_guess,
-            max_guesses: state.max_guesses,
-            previous_guesses: state.previous_guesses,
-        });
-    }
-
-    let pos: Vec<usize> = state
-        .secret
-        .chars()
-        .enumerate()
-        .filter_map(|(i, c)| {
-            if c.to_string() == guess {
-                Some(i)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    if pos.len() == 0 {
-        println!("The letter \"{}\" is not present.", guess);
-    }
-
-    let new_current: String = state
-        .current
-        .chars()
-        .enumerate()
-        .map(|(i, c)| {
-            if pos.contains(&i) {
-                guess.to_string()
-            } else {
-                c.to_string()
-            }
-        })
-        .collect();
-
-    let mut new_prev: HashSet<String> = HashSet::new();
-    for val in state.previous_guesses {
-        new_prev.insert(val);
-    }
-    new_prev.insert(guess);
-
-    play(State {
-        secret: state.secret.to_string(),
-        current: new_current,
-        error: None,
-        num_guesses: num_guess,
-        max_guesses: state.max_guesses,
-        previous_guesses: new_prev,
-    })
-}
-
-// --------------------------------------------------
-fn pick_word(filename: &str, seed: &Option<u64>) -> MyResult<String> {
-    let text = fs::read_to_string(filename)?;
-    let re = Regex::new(r"[^a-z]").unwrap();
-    let mut words: HashSet<String> = HashSet::new();
-    for word in text.to_lowercase().split_whitespace() {
-        words.insert(re.replace_all(word, "").to_string());
-    }
-    let uniq: Vec<String> = words.into_iter().collect();
-
-    let range = 0..uniq.len();
-    let i: usize = match &seed {
-        Some(seed) => StdRng::seed_from_u64(*seed).gen_range(range),
-        _ => rand::thread_rng().gen_range(range),
-    };
-
-    Ok(uniq[i].clone())
 }
