@@ -13,6 +13,10 @@ use std::{
 /// Linux systems
 const DEFAULT_WORDS: &str = "/usr/share/dict/words";
 
+/// The longest word picked from a file, in letters. Word lists hold
+/// words of 20 letters and more, which make a long, dull game.
+const MAX_WORD_LEN: usize = 8;
+
 #[derive(Debug, Parser)]
 #[command(author, version)]
 /// Hangman in the terminal
@@ -247,7 +251,7 @@ fn pick_word(filename: &str, seed: Option<u64>) -> Result<String> {
     let bytes = fs::read(filename).with_context(|| filename.to_string())?;
     let words = words(&String::from_utf8_lossy(&bytes));
     if words.is_empty() {
-        bail!("{filename}: no words to guess");
+        bail!("{filename}: no words of {MAX_WORD_LEN} letters or fewer");
     }
 
     // The words are sorted, so a seed always picks the same one
@@ -262,7 +266,8 @@ fn pick_word(filename: &str, seed: Option<u64>) -> Result<String> {
 // --------------------------------------------------
 /// The distinct words of the text, lowercase, with punctuation trimmed
 /// from their ends. Words with anything but letters left (numbers,
-/// "don't", "x-ray") are skipped.
+/// "don't", "x-ray"), and words longer than `MAX_WORD_LEN` letters, are
+/// skipped.
 fn words(text: &str) -> BTreeSet<String> {
     text.split_whitespace()
         .map(|word| {
@@ -270,7 +275,9 @@ fn words(text: &str) -> BTreeSet<String> {
                 .to_lowercase()
         })
         .filter(|word| {
-            !word.is_empty() && word.chars().all(char::is_alphabetic)
+            !word.is_empty()
+                && word.chars().count() <= MAX_WORD_LEN
+                && word.chars().all(char::is_alphabetic)
         })
         .collect()
 }
@@ -407,6 +414,14 @@ mod tests {
             ["cat", "hat", "naïve", "the"]
         );
         assert!(words("123 --- ...").is_empty());
+
+        // At most 8 letters, counted as characters, not bytes
+        assert_eq!(
+            words("eightish ninefolds éééééééé ééééééééé")
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["eightish", "éééééééé"]
+        );
         assert!(words("").is_empty());
     }
 

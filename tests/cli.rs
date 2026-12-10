@@ -130,7 +130,7 @@ fn dies_no_word() -> Result<()> {
         hangman(&["-f", file], "")?
             .failure()
             .code(1)
-            .stderr(format!("{file}: no words to guess\n"));
+            .stderr(format!("{file}: no words of 8 letters or fewer\n"));
     }
     Ok(())
 }
@@ -189,5 +189,18 @@ fn default_word_list() -> Result<()> {
                 --file, or a word with --word\n",
         );
     }
+    Ok(())
+}
+
+// --------------------------------------------------
+// Words from a file have at most 8 letters; --word may be longer.
+#[test]
+fn word_length() -> Result<()> {
+    hangman(&["-f", "tests/inputs/long.txt"], "")?
+        .failure()
+        .code(1)
+        .stderr("tests/inputs/long.txt: no words of 8 letters or fewer\n");
+    hangman(&["-w", "abcdefghijk"], "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\n")?
+        .success();
     Ok(())
 }

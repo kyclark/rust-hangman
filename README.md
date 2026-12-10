@@ -29,7 +29,8 @@ Options:
 
 Give the word with `-w`, or a file with `-f` to have a word picked at random from it.
 With neither, the word comes from `/usr/share/dict/words`, the word list on macOS and most Linux systems (on Debian and Ubuntu, install `wamerican` if it is missing).
-Words from a file are lowercased, with punctuation trimmed from their ends; words with anything but letters left (numbers, "don't") are skipped.
+Words from a file are lowercased, with punctuation trimmed from their ends; words with anything but letters left (numbers, "don't"), and words of more than 8 letters, are skipped.
+A word given with `-w` can be any length.
 `-s` picks the same word from the same file each time.
 
 Type one letter per guess; case does not matter, and any letter (such as "é") can be guessed.

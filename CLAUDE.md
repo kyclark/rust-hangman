@@ -32,7 +32,8 @@ public.
   has (Windows and some CI images have no list).
 - `words()` keeps the distinct words of a file, lowercased and with
   punctuation trimmed from their ends, skipping any with other
-  characters left. They are in a `BTreeSet`, so `--seed` always picks
+  characters left or more than `MAX_WORD_LEN` (8) letters, counted as
+  chars (the user's choice). `--word` has no length limit. They are in a `BTreeSet`, so `--seed` always picks
   the same word (with this `Cargo.lock`: `rand` may change `StdRng`).
 
 ## Development
