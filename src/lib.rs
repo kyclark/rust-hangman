@@ -5,24 +5,23 @@ use std::{
     collections::BTreeSet,
     fs,
     io::{self, BufRead, Write},
+    path::Path,
     process::ExitCode,
 };
+
+/// The word list used without --word or --file, as on macOS and most
+/// Linux systems
+const DEFAULT_WORDS: &str = "/usr/share/dict/words";
 
 #[derive(Debug, Parser)]
 #[command(author, version)]
 /// Hangman in the terminal
 pub struct Args {
     /// Word to guess
-    #[arg(
-        short,
-        long,
-        value_name = "WORD",
-        conflicts_with = "file",
-        required_unless_present = "file"
-    )]
+    #[arg(short, long, value_name = "WORD", conflicts_with = "file")]
     word: Option<String>,
 
-    /// File to pick the word from
+    /// File to pick the word from [default: /usr/share/dict/words]
     #[arg(short, long, value_name = "FILE")]
     file: Option<String>,
 
@@ -36,7 +35,7 @@ pub struct Args {
     )]
     max_misses: u32,
 
-    /// Random seed, to pick the same word from a file each time
+    /// Random seed, to pick the same word from the file each time
     #[arg(short, long, value_name = "SEED", conflicts_with = "word")]
     seed: Option<u64>,
 }
@@ -48,8 +47,17 @@ pub fn run(args: Args) -> Result<ExitCode> {
     let word = match (args.word, args.file) {
         (Some(word), _) => word,
         (None, Some(file)) => pick_word(&file, args.seed)?,
-        // clap requires one of them
-        (None, None) => unreachable!("--word or --file is required"),
+        (None, None) => {
+            // Many systems have no word list (Windows; some Linux
+            // installs), so say what to do instead
+            if !Path::new(DEFAULT_WORDS).is_file() {
+                bail!(
+                    "No word list at {DEFAULT_WORDS}: give one with \
+                        --file, or a word with --word"
+                );
+            }
+            pick_word(DEFAULT_WORDS, args.seed)?
+        }
     };
     let mut game = Game::new(&word, args.max_misses)?;
 

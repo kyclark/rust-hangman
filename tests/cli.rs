@@ -139,7 +139,6 @@ fn dies_no_word() -> Result<()> {
 #[test]
 fn dies_bad_args() -> Result<()> {
     for (args, expected) in [
-        (&[][..], "required"),
         (&["-w", "a", "-f", "x"][..], "cannot be used with"),
         (&["-w", "cat", "-m", "0"][..], "invalid value '0'"),
         (&["-w", "cat", "-m", "abc"][..], "invalid value 'abc'"),
@@ -169,5 +168,26 @@ fn version() -> Result<()> {
     hangman(&["--version"], "")?
         .success()
         .stdout(format!("hangman {}\n", env!("CARGO_PKG_VERSION")));
+    Ok(())
+}
+
+// --------------------------------------------------
+// Without --word or --file, the word comes from /usr/share/dict/words,
+// which many systems (Windows, some Linux installs) do not have.
+#[test]
+fn default_word_list() -> Result<()> {
+    let words = std::path::Path::new("/usr/share/dict/words");
+    if words.is_file() {
+        hangman(&[], "!\n")?
+            .failure()
+            .code(1)
+            .stdout(predicate::str::starts_with("Guess #1 "))
+            .stderr("Now you'll never know the secret.\n");
+    } else {
+        hangman(&[], "")?.failure().code(1).stderr(
+            "No word list at /usr/share/dict/words: give one with \
+                --file, or a word with --word\n",
+        );
+    }
     Ok(())
 }

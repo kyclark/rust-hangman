@@ -37,6 +37,9 @@ hangman is not published on crates.io; versions are only tags here.
 
 ### Added
 
+- Without `--word` or `--file`, the word is picked from
+  `/usr/share/dict/words`; if there is none, the error says to use
+  `--file` or `--word`.
 - Wrong letters so far are listed with each guess.
 - Tests and CI on Linux, macOS, and Windows.
 

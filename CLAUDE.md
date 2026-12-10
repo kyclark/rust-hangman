@@ -25,6 +25,11 @@ public.
   end of the input quits; input need not be UTF-8.
 - Winning prints to stdout and exits 0. Losing or quitting prints to
   stderr and exits 1, as do errors; clap's argument errors exit 2.
+- Without `--word` or `--file`, the word comes from `DEFAULT_WORDS`
+  (`/usr/share/dict/words`). `--file` has no clap default, so `run()`
+  can tell the two apart and say what to do when the list is missing.
+  The CLI test `default_word_list` checks whichever case the machine
+  has (Windows and some CI images have no list).
 - `words()` keeps the distinct words of a file, lowercased and with
   punctuation trimmed from their ends, skipping any with other
   characters left. They are in a `BTreeSet`, so `--seed` always picks
