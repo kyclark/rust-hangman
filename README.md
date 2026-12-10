@@ -21,7 +21,7 @@ Usage: hangman [OPTIONS]
 Options:
   -w, --word <WORD>  Word to guess
   -f, --file <FILE>  File to pick the word from [default: /usr/share/dict/words]
-  -m, --max <MAX>    Number of wrong guesses allowed [default: 10]
+  -m, --max <MAX>    Number of wrong guesses allowed [default: 8]
   -s, --seed <SEED>  Random seed, to pick the same word from the file each time
   -h, --help         Print help
   -V, --version      Print version
@@ -41,18 +41,18 @@ Here is a game, with the guesses (typed after each prompt) left out:
 
 ```
 $ hangman -w rust
-Guess #1 (10 wrong guesses left, ! to quit): _ _ _ _
+Guess #1 (8 wrong guesses left, ! to quit): _ _ _ _
 The letter "e" is not in it.
-Guess #2 (9 wrong guesses left, ! to quit): _ _ _ _  Missed: e
-Guess #3 (9 wrong guesses left, ! to quit): r _ _ _  Missed: e
+Guess #2 (7 wrong guesses left, ! to quit): _ _ _ _  Missed: e
+Guess #3 (7 wrong guesses left, ! to quit): r _ _ _  Missed: e
 You already guessed "e"; try another.
-Guess #3 (9 wrong guesses left, ! to quit): r _ _ _  Missed: e
+Guess #3 (7 wrong guesses left, ! to quit): r _ _ _  Missed: e
 The letter "x" is not in it.
-Guess #4 (8 wrong guesses left, ! to quit): r _ _ _  Missed: e x
-Guess #5 (8 wrong guesses left, ! to quit): r u _ _  Missed: e x
+Guess #4 (6 wrong guesses left, ! to quit): r _ _ _  Missed: e x
+Guess #5 (6 wrong guesses left, ! to quit): r u _ _  Missed: e x
 Guess "st" is not one letter.
-Guess #5 (8 wrong guesses left, ! to quit): r u _ _  Missed: e x
-Guess #6 (8 wrong guesses left, ! to quit): r u s _  Missed: e x
+Guess #5 (6 wrong guesses left, ! to quit): r u _ _  Missed: e x
+Guess #6 (6 wrong guesses left, ! to quit): r u s _  Missed: e x
 You guessed "rust" in 6 turns.
 ```
 

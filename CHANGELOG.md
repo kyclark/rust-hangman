@@ -8,6 +8,8 @@ hangman is not published on crates.io; versions are only tags here.
 
 - Only wrong guesses count against `--max`. Before, right ones did too,
   so a word with more different letters than `--max` could not be won.
+- The default `--max` is 8 wrong guesses (was 10 guesses of any
+  kind).
 - A letter already guessed, and anything that is not one letter, no
   longer use up a guess.
 - Guesses are not case-sensitive, and words given with `--word` are
