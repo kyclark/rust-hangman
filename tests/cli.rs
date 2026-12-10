@@ -143,6 +143,8 @@ fn dies_bad_args() -> Result<()> {
         (&["-w", "cat", "-m", "0"][..], "invalid value '0'"),
         (&["-w", "cat", "-m", "abc"][..], "invalid value 'abc'"),
         (&["-w", "cat", "-s", "1"][..], "cannot be used with"),
+        (&["-w", "cat", "-l", "5"][..], "cannot be used with"),
+        (&["-f", "x", "-l", "0"][..], "invalid value '0'"),
     ] {
         hangman(args, "")?
             .failure()
@@ -193,13 +195,22 @@ fn default_word_list() -> Result<()> {
 }
 
 // --------------------------------------------------
-// Words from a file have at most 8 letters; --word may be longer.
+// Words from a file have at most 8 letters, or as -l says; --word may
+// be longer.
 #[test]
 fn word_length() -> Result<()> {
-    hangman(&["-f", "tests/inputs/long.txt"], "")?
+    let long = "tests/inputs/long.txt";
+    hangman(&["-f", long], "")?
         .failure()
         .code(1)
-        .stderr("tests/inputs/long.txt: no words of 8 letters or fewer\n");
+        .stderr(format!("{long}: no words of 8 letters or fewer\n"));
+    // "extraordinary" has 13 letters, "incomprehensible" 16
+    hangman(&["-f", long, "-l", "13", "-m", "1"], "ж\n")?
+        .failure()
+        .stderr("You lose, loser. The word was \"extraordinary\".\n");
+    hangman(&["-f", long, "--max-length", "12"], "")?
+        .failure()
+        .stderr(format!("{long}: no words of 12 letters or fewer\n"));
     hangman(&["-w", "abcdefghijk"], "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\n")?
         .success();
     Ok(())

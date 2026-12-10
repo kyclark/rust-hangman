@@ -40,7 +40,8 @@ hangman is not published on crates.io; versions are only tags here.
 - Without `--word` or `--file`, the word is picked from
   `/usr/share/dict/words`; if there is none, the error says to use
   `--file` or `--word`.
-- Words picked from a file have at most 8 letters.
+- Words picked from a file have at most 8 letters, or as many as
+  `-l`/`--max-length` says.
 - Wrong letters so far are listed with each guess.
 - Tests and CI on Linux, macOS, and Windows.
 

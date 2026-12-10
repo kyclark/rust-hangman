@@ -13,10 +13,6 @@ use std::{
 /// Linux systems
 const DEFAULT_WORDS: &str = "/usr/share/dict/words";
 
-/// The longest word picked from a file, in letters. Word lists hold
-/// words of 20 letters and more, which make a long, dull game.
-const MAX_WORD_LEN: usize = 8;
-
 #[derive(Debug, Parser)]
 #[command(author, version)]
 /// Hangman in the terminal
@@ -39,6 +35,19 @@ pub struct Args {
     )]
     max_misses: u32,
 
+    /// Longest word to pick from the file, in letters
+    // Word lists hold words of 20 letters and more, which make a long,
+    // dull game; 8 by default.
+    #[arg(
+        short = 'l',
+        long,
+        value_name = "LETTERS",
+        default_value_t = 8,
+        value_parser = clap::value_parser!(u32).range(1..),
+        conflicts_with = "word"
+    )]
+    max_length: u32,
+
     /// Random seed, to pick the same word from the file each time
     #[arg(short, long, value_name = "SEED", conflicts_with = "word")]
     seed: Option<u64>,
@@ -48,9 +57,10 @@ pub struct Args {
 /// Plays one game on the terminal. Winning exits 0; losing or quitting
 /// prints to stderr and exits 1, as does an error.
 pub fn run(args: Args) -> Result<ExitCode> {
+    let max_len = args.max_length as usize;
     let word = match (args.word, args.file) {
         (Some(word), _) => word,
-        (None, Some(file)) => pick_word(&file, args.seed)?,
+        (None, Some(file)) => pick_word(&file, max_len, args.seed)?,
         (None, None) => {
             // Many systems have no word list (Windows; some Linux
             // installs), so say what to do instead
@@ -60,7 +70,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                         --file, or a word with --word"
                 );
             }
-            pick_word(DEFAULT_WORDS, args.seed)?
+            pick_word(DEFAULT_WORDS, max_len, args.seed)?
         }
     };
     let mut game = Game::new(&word, args.max_misses)?;
@@ -247,11 +257,15 @@ fn play(
 }
 
 // --------------------------------------------------
-fn pick_word(filename: &str, seed: Option<u64>) -> Result<String> {
+fn pick_word(
+    filename: &str,
+    max_len: usize,
+    seed: Option<u64>,
+) -> Result<String> {
     let bytes = fs::read(filename).with_context(|| filename.to_string())?;
-    let words = words(&String::from_utf8_lossy(&bytes));
+    let words = words(&String::from_utf8_lossy(&bytes), max_len);
     if words.is_empty() {
-        bail!("{filename}: no words of {MAX_WORD_LEN} letters or fewer");
+        bail!("{filename}: no words of {max_len} letters or fewer");
     }
 
     // The words are sorted, so a seed always picks the same one
@@ -266,9 +280,9 @@ fn pick_word(filename: &str, seed: Option<u64>) -> Result<String> {
 // --------------------------------------------------
 /// The distinct words of the text, lowercase, with punctuation trimmed
 /// from their ends. Words with anything but letters left (numbers,
-/// "don't", "x-ray"), and words longer than `MAX_WORD_LEN` letters, are
+/// "don't", "x-ray"), and words longer than `max_len` letters, are
 /// skipped.
-fn words(text: &str) -> BTreeSet<String> {
+fn words(text: &str, max_len: usize) -> BTreeSet<String> {
     text.split_whitespace()
         .map(|word| {
             word.trim_matches(|c: char| !c.is_alphabetic())
@@ -276,7 +290,7 @@ fn words(text: &str) -> BTreeSet<String> {
         })
         .filter(|word| {
             !word.is_empty()
-                && word.chars().count() <= MAX_WORD_LEN
+                && word.chars().count() <= max_len
                 && word.chars().all(char::is_alphabetic)
         })
         .collect()
@@ -410,34 +424,42 @@ mod tests {
     fn test_words() {
         let text = "The cat, the HAT; don't x-ray 42 ---\nnaïve \"Hat\"";
         assert_eq!(
-            words(text).into_iter().collect::<Vec<_>>(),
+            words(text, 8).into_iter().collect::<Vec<_>>(),
             ["cat", "hat", "naïve", "the"]
         );
-        assert!(words("123 --- ...").is_empty());
+        assert!(words("123 --- ...", 8).is_empty());
 
         // At most 8 letters, counted as characters, not bytes
         assert_eq!(
-            words("eightish ninefolds éééééééé ééééééééé")
+            words("eightish ninefolds éééééééé ééééééééé", 8)
                 .into_iter()
                 .collect::<Vec<_>>(),
             ["eightish", "éééééééé"]
         );
-        assert!(words("").is_empty());
+        assert!(words("", 8).is_empty());
+        assert_eq!(
+            words("a bb ccc dddd", 2).into_iter().collect::<Vec<_>>(),
+            ["a", "bb"]
+        );
     }
 
     #[test]
     fn test_pick_word() {
         let file = "tests/inputs/words.txt";
-        let first = pick_word(file, Some(1)).unwrap();
+        let first = pick_word(file, 8, Some(1)).unwrap();
         for _ in 0..5 {
-            assert_eq!(pick_word(file, Some(1)).unwrap(), first);
+            assert_eq!(pick_word(file, 8, Some(1)).unwrap(), first);
         }
         // Different seeds pick different words, at least sometimes
-        let picked: std::collections::BTreeSet<_> =
-            (0..20).map(|s| pick_word(file, Some(s)).unwrap()).collect();
+        let picked: std::collections::BTreeSet<_> = (0..20)
+            .map(|s| pick_word(file, 8, Some(s)).unwrap())
+            .collect();
         assert!(picked.len() > 1);
 
-        assert!(pick_word("tests/inputs/numbers.txt", None).is_err());
-        assert!(pick_word("no-such-file.txt", None).is_err());
+        assert!(pick_word("tests/inputs/numbers.txt", 8, None).is_err());
+        assert!(pick_word("no-such-file.txt", 8, None).is_err());
+        // words.txt has no 1-letter word and one of 2 letters, "my"
+        assert!(pick_word(file, 1, None).is_err());
+        assert_eq!(pick_word(file, 2, Some(1)).unwrap(), "my");
     }
 }

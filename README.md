@@ -19,17 +19,18 @@ Hangman in the terminal
 Usage: hangman [OPTIONS]
 
 Options:
-  -w, --word <WORD>  Word to guess
-  -f, --file <FILE>  File to pick the word from [default: /usr/share/dict/words]
-  -m, --max <MAX>    Number of wrong guesses allowed [default: 10]
-  -s, --seed <SEED>  Random seed, to pick the same word from the file each time
-  -h, --help         Print help
-  -V, --version      Print version
+  -w, --word <WORD>           Word to guess
+  -f, --file <FILE>           File to pick the word from [default: /usr/share/dict/words]
+  -m, --max <MAX>             Number of wrong guesses allowed [default: 10]
+  -l, --max-length <LETTERS>  Longest word to pick from the file, in letters [default: 8]
+  -s, --seed <SEED>           Random seed, to pick the same word from the file each time
+  -h, --help                  Print help
+  -V, --version               Print version
 ```
 
 Give the word with `-w`, or a file with `-f` to have a word picked at random from it.
 With neither, the word comes from `/usr/share/dict/words`, the word list on macOS and most Linux systems (on Debian and Ubuntu, install `wamerican` if it is missing).
-Words from a file are lowercased, with punctuation trimmed from their ends; words with anything but letters left (numbers, "don't"), and words of more than 8 letters, are skipped.
+Words from a file are lowercased, with punctuation trimmed from their ends; words with anything but letters left (numbers, "don't"), and words of more than 8 letters (`-l` to change that), are skipped.
 A word given with `-w` can be any length.
 `-s` picks the same word from the same file each time.
 
