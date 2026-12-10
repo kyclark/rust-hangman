@@ -19,13 +19,13 @@ Hangman in the terminal
 Usage: hangman [OPTIONS]
 
 Options:
-  -w, --word <WORD>           Word to guess
-  -f, --file <FILE>           File to pick the word from [default: /usr/share/dict/words]
-  -m, --max <MAX>             Number of wrong guesses allowed [default: 10]
-  -l, --max-length <LETTERS>  Longest word to pick from the file, in letters [default: 8]
-  -s, --seed <SEED>           Random seed, to pick the same word from the file each time
-  -h, --help                  Print help
-  -V, --version               Print version
+  -w, --word <WORD>            Word to guess
+  -f, --file <FILE>            File to pick the word from [default: /usr/share/dict/words]
+  -m, --max-guesses <GUESSES>  Number of wrong guesses allowed [default: 10]
+  -l, --max-length <LETTERS>   Longest word to pick from the file, in letters [default: 8]
+  -s, --seed <SEED>            Random seed, to pick the same word from the file each time
+  -h, --help                   Print help
+  -V, --version                Print version
 ```
 
 Give the word with `-w`, or a file with `-f` to have a word picked at random from it.

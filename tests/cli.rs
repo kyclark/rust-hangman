@@ -67,7 +67,7 @@ fn spaces_shown() -> Result<()> {
 // --------------------------------------------------
 #[test]
 fn loses() -> Result<()> {
-    hangman(&["-w", "cat", "-m", "2"], "x\ny\n")?
+    hangman(&["-w", "cat", "--max-guesses", "2"], "x\ny\n")?
         .failure()
         .code(1)
         .stderr("You lose, loser. The word was \"cat\".\n");
@@ -88,7 +88,7 @@ fn quits() -> Result<()> {
 
 // --------------------------------------------------
 // 0.1.0 treated the end of the input as a guess, over and over; with a
-// large --max it overflowed the stack.
+// large -m it overflowed the stack.
 #[test]
 fn end_of_input_with_large_max() -> Result<()> {
     hangman(&["-w", "abc", "-m", "1000000"], "")?

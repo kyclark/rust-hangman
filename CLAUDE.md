@@ -9,7 +9,7 @@ public.
 - Not published: the crate name `hangman` on crates.io belongs to
   someone else. `Cargo.toml` has `publish = false`, and there is no
   release workflow. Do not add one without asking.
-- Only wrong guesses count against `--max`. A repeated letter, or
+- Only wrong guesses count against `--max-guesses`. A repeated letter, or
   anything that is not exactly one letter, is free.
 - License: BSD-3-Clause.
 

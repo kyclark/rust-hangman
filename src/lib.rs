@@ -28,8 +28,8 @@ pub struct Args {
     /// Number of wrong guesses allowed
     #[arg(
         short,
-        long = "max",
-        value_name = "MAX",
+        long = "max-guesses",
+        value_name = "GUESSES",
         default_value_t = 10,
         value_parser = clap::value_parser!(u32).range(1..)
     )]
@@ -405,7 +405,7 @@ mod tests {
     fn test_quit() {
         assert_eq!(play_lines(&mut game("cat", 3), "a\n!\n").0, End::Quit);
         // The end of the input quits; 0.1.0 counted it as a guess
-        // forever, and with a large --max overflowed the stack.
+        // forever, and with a large -m overflowed the stack.
         assert_eq!(play_lines(&mut game("cat", u32::MAX), "").0, End::Quit);
         assert_eq!(play_lines(&mut game("cat", 3), "a").0, End::Quit);
     }
