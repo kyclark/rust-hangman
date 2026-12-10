@@ -1,16 +1,12 @@
-use std::process;
+use clap::Parser;
+use std::process::ExitCode;
 
-fn main() {
-    let config = match hangman::get_args() {
-        Ok(c) => c,
+fn main() -> ExitCode {
+    match hangman::run(hangman::Args::parse()) {
+        Ok(code) => code,
         Err(e) => {
-            eprintln!("{}", e);
-            process::exit(1);
+            eprintln!("{e:#}");
+            ExitCode::FAILURE
         }
-    };
-
-    if let Err(e) = hangman::run(config) {
-        eprintln!("{}", e);
-        process::exit(1);
     }
 }
